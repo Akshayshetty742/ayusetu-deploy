@@ -1,0 +1,39 @@
+﻿{
+    "schema_version":  "1.0",
+    "created_at_utc":  "2026-12-22T06:51:32Z",
+    "provenance":  "Copied read-only from AYUSETU_DATASET_DEVELOPMENT Phase 6.5 (weak video-level labels, front-view only, exploratory research baselines — NOT clinically validated).",
+    "artifacts":  [
+                      {
+                          "filename":  "soft_voting_svm_rf_weak_label_research_v2.joblib",
+                          "role":  "primary_ml_model",
+                          "size_bytes":  3111676,
+                          "sha256":  "69c6c915c141e50e9417a55f220e276897e39d4c6206203e3cb487c7cc3f60f2",
+                          "source_path":  "C:\\Users\\shett\\OneDrive\\Desktop\\AYUSETU_DATASET_DEVELOPMENT\\models\\mendeley_phase_6_5\\soft_voting_svm_rf_weak_label_research_v2.joblib",
+                          "verified_match":  true
+                      },
+                      {
+                          "filename":  "random_forest_tuned_weak_label_research_v2.joblib",
+                          "role":  "optional_fallback_ml_model",
+                          "size_bytes":  1417993,
+                          "sha256":  "73d5b2701d79596f43d91d61213d0358a20200f6bea298737c506a82e60d9c95",
+                          "source_path":  "C:\\Users\\shett\\OneDrive\\Desktop\\AYUSETU_DATASET_DEVELOPMENT\\models\\mendeley_phase_6_5\\random_forest_tuned_weak_label_research_v2.joblib",
+                          "verified_match":  true
+                      },
+                      {
+                          "filename":  "training_config.json",
+                          "role":  "ml_training_config",
+                          "size_bytes":  3437,
+                          "sha256":  "2eb88afb24307ed1ea24179f4e320d81b6aacc9aaf37fcb8fa8a27adcca79d3b",
+                          "source_path":  "C:\\Users\\shett\\OneDrive\\Desktop\\AYUSETU_DATASET_DEVELOPMENT\\models\\mendeley_phase_6_5\\training_config.json",
+                          "verified_match":  true
+                      },
+                      {
+                          "filename":  "pose_landmarker_lite.task",
+                          "role":  "mediapipe_pose_landmarker",
+                          "size_bytes":  5777746,
+                          "sha256":  "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a",
+                          "source_path":  "C:\\Users\\shett\\OneDrive\\Desktop\\AYUSETU_DATASET_DEVELOPMENT\\ayusetu\\vision\\models\\pose_landmarker_lite.task",
+                          "verified_match":  true
+                      }
+                  ]
+}

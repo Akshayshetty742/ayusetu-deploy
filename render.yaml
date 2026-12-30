@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: ayusetu-backend
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: AYUSETU_COOKIE_SECURE
+        value: "true"
+      - key: AYUSETU_COOKIE_SAMESITE
+        value: "none"
+      - key: ALLOWED_ORIGINS
+        value: "https://your-vercel-app.vercel.app"

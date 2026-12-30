@@ -1,0 +1,132 @@
+{
+  "phase": "6.5",
+  "status": "weak_label_research_v2_not_clinically_validated",
+  "created_at_utc": "2026-12-22T06:49:38Z",
+  "data_source": "models/mendeley_phase_6_4/mendeley_squat_features_clean_v2.csv",
+  "loso_splits_source": "docs/dataset_research/mendeley_loso_splits.json",
+  "random_state": 42,
+  "inner_cv": "GroupKFold(n_splits=5) grouped by subject_id",
+  "inner_scoring": "roc_auc",
+  "versions": {
+    "numpy": "2.5.2",
+    "pandas": "3.0.5",
+    "scikit_learn": "1.9.0",
+    "joblib": "1.5.3"
+  },
+  "label_mapping": {
+    "bad": 0,
+    "good": 1
+  },
+  "num_features": 33,
+  "feature_names": [
+    "rep_duration_seconds",
+    "descent_duration_seconds",
+    "ascent_duration_seconds",
+    "descent_ascent_ratio",
+    "movement_smoothness_jerk",
+    "left_knee_min_angle",
+    "left_knee_max_angle",
+    "left_knee_mean_angle",
+    "left_knee_rom",
+    "right_knee_min_angle",
+    "right_knee_max_angle",
+    "right_knee_mean_angle",
+    "right_knee_rom",
+    "mean_knee_inflection_angle",
+    "mean_knee_rom",
+    "left_hip_min_angle",
+    "left_hip_max_angle",
+    "left_hip_rom",
+    "right_hip_min_angle",
+    "right_hip_max_angle",
+    "right_hip_rom",
+    "coronal_torso_tilt_mean",
+    "coronal_torso_tilt_max",
+    "torso_femur_angle_inflection",
+    "relative_squat_depth",
+    "hip_knee_vertical_ratio_inflection",
+    "valgus_ratio_baseline",
+    "valgus_ratio_inflection",
+    "valgus_collapse_drop",
+    "knee_angle_asymmetry_mean",
+    "knee_angle_asymmetry_max",
+    "hip_angle_asymmetry_mean",
+    "normalized_lateral_pelvic_shift"
+  ],
+  "param_grids": {
+    "svm_rbf": {
+      "clf__C": [
+        0.5,
+        1.0,
+        2.0,
+        5.0
+      ],
+      "clf__gamma": [
+        "scale",
+        0.05,
+        0.1
+      ]
+    },
+    "random_forest": {
+      "n_estimators": [
+        150,
+        250
+      ],
+      "max_depth": [
+        null,
+        8,
+        12
+      ],
+      "min_samples_leaf": [
+        1,
+        3
+      ]
+    },
+    "extra_trees": {
+      "n_estimators": [
+        150,
+        250
+      ],
+      "max_depth": [
+        null,
+        10
+      ],
+      "min_samples_leaf": [
+        1,
+        3
+      ]
+    }
+  },
+  "final_full_fit_selected_params": {
+    "svm_rbf_tuned": {
+      "params": {
+        "C": 0.5,
+        "gamma": "scale"
+      },
+      "inner_cv_roc_auc": 0.758212
+    },
+    "random_forest_tuned": {
+      "params": {
+        "max_depth": 12,
+        "min_samples_leaf": 3,
+        "n_estimators": 150
+      },
+      "inner_cv_roc_auc": 0.767918
+    },
+    "extra_trees_tuned": {
+      "params": {
+        "max_depth": 10,
+        "min_samples_leaf": 3,
+        "n_estimators": 250
+      },
+      "inner_cv_roc_auc": 0.770721
+    }
+  },
+  "saved_models": {
+    "svm_rbf_tuned": "models/mendeley_phase_6_5/svm_rbf_tuned_weak_label_research_v2.joblib",
+    "random_forest_tuned": "models/mendeley_phase_6_5/random_forest_tuned_weak_label_research_v2.joblib",
+    "extra_trees_tuned": "models/mendeley_phase_6_5/extra_trees_tuned_weak_label_research_v2.joblib",
+    "soft_voting_svm_rf": "models/mendeley_phase_6_5/soft_voting_svm_rf_weak_label_research_v2.joblib"
+  },
+  "disclaimer": "Research baselines trained exclusively on weak video-level labels (good=1, bad=0) from frontal smartphone videos. NOT clinically validated."
+}

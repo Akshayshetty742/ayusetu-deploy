@@ -1,0 +1,453 @@
+"""SQLite database layer for AYUSETU v2.
+
+Schema (9 tables):
+1. users
+2. auth_sessions
+3. user_profiles
+4. workout_sessions
+5. workout_reps
+6. nutrition_logs
+7. rehab_programs
+8. program_completions
+9. recommendations_log
+
+All queries are strictly parameterized and connections are always closed.
+"""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+import json
+import sqlite3
+from typing import Any, Dict, Generator, List, Optional
+
+from backend.config import DEFAULT_DB_PATH, MODEL_VERSION
+
+VALID_GOALS = [
+    "Rehabilitation & Joint Mobility",
+    "Strength & Muscle Building",
+    "Cardiovascular Endurance",
+    "Weight Management",
+    "General Fitness & Posture",
+]
+
+VALID_EXPERIENCE_LEVELS = ["Beginner", "Intermediate", "Advanced"]
+
+VALID_SOURCE_TYPES = ["webcam", "upload"]
+
+VALID_ML_STATUSES = ["scored", "insufficient_landmarks", "unavailable"]
+
+VALID_MEAL_TYPES = ["breakfast", "lunch", "dinner", "snack"]
+VALID_EXERCISES = ["squat", "surya_namaskar", "lunges", "pushups"]
+VALID_EQUIPMENT = ["bodyweight", "mat", "resistance_bands", "dumbbells", "chair"]
+VALID_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+DEFAULT_REHAB_PROGRAMS = [
+    {
+        "slug": "knee-stability-starter",
+        "title": "Knee Stability & Squat Control",
+        "category": "Lower Body Rehab",
+        "difficulty": "Beginner",
+        "duration_weeks": 4,
+        "sessions_per_week": 3,
+        "target_exercise": "squat",
+        "description": (
+            "Progressive bodyweight squat control focusing on knee alignment, "
+            "controlled tempo, and consistent standing calibration."
+        ),
+        "plan_json": json.dumps(
+            [
+                {"week": 1, "sets": 2, "reps": 8, "cue": "Slow 3s descent, front-facing camera"},
+                {"week": 2, "sets": 3, "reps": 8, "cue": "Track knees over toes"},
+                {"week": 3, "sets": 3, "reps": 10, "cue": "Pause 1s at bottom"},
+                {"week": 4, "sets": 3, "reps": 12, "cue": "Balanced tempo ascent & descent"},
+            ]
+        ),
+    },
+    {
+        "slug": "mobility-depth-foundation",
+        "title": "Mobility & Full-Range Squat Foundation",
+        "category": "Joint Mobility",
+        "difficulty": "Intermediate",
+        "duration_weeks": 4,
+        "sessions_per_week": 3,
+        "target_exercise": "squat",
+        "description": (
+            "Builds repeatable depth and balanced hip/knee flexion using "
+            "front-view biomechanical feedback."
+        ),
+        "plan_json": json.dumps(
+            [
+                {"week": 1, "sets": 3, "reps": 8, "cue": "Consistent stance width"},
+                {"week": 2, "sets": 3, "reps": 10, "cue": "Symmetric left/right flexion"},
+                {"week": 3, "sets": 4, "reps": 10, "cue": "Smooth transition at bottom"},
+                {"week": 4, "sets": 4, "reps": 12, "cue": "Controlled full-ROM reps"},
+            ]
+        ),
+    },
+    {
+        "slug": "surya-namaskar-coming-soon",
+        "title": "Surya Namaskar 12-Pose Flow (Phase 8 Preview)",
+        "category": "Flow & Mobility",
+        "difficulty": "Beginner",
+        "duration_weeks": 6,
+        "sessions_per_week": 4,
+        "target_exercise": "surya_namaskar",
+        "description": (
+            "Placeholder program slot reserved for the upcoming Phase 8 "
+            "12-pose Surya Namaskar sequence analyzer."
+        ),
+        "plan_json": json.dumps(
+            [{"phase": "coming_soon", "note": "Analyzer plugin slot reserved for Phase 8."}]
+        ),
+    },
+]
+
+
+def get_db_path(db_path: Optional[str] = None) -> str:
+    return db_path or DEFAULT_DB_PATH
+
+
+@contextmanager
+def open_db(db_path: Optional[str] = None) -> Generator[sqlite3.Connection, None, None]:
+    """Yield an open SQLite connection with foreign keys enabled; always close."""
+    conn = sqlite3.connect(get_db_path(db_path))
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.execute("PRAGMA foreign_keys = ON;")
+        yield conn
+    finally:
+        conn.close()
+
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    full_name TEXT NOT NULL DEFAULT '',
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'utc'))
+);
+
+CREATE TABLE IF NOT EXISTS auth_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_hash TEXT NOT NULL UNIQUE,
+    user_id INTEGER NOT NULL,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'utc')),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires ON auth_sessions(expires_at);
+
+CREATE TABLE IF NOT EXISTS user_profiles (
+    user_id INTEGER PRIMARY KEY,
+    goal TEXT NOT NULL DEFAULT 'General Fitness & Posture',
+    experience_level TEXT NOT NULL DEFAULT 'Beginner',
+    target_weekly_workouts INTEGER NOT NULL DEFAULT 4 CHECK (target_weekly_workouts BETWEEN 1 AND 14),
+    daily_calorie_target INTEGER NOT NULL DEFAULT 2000 CHECK (daily_calorie_target >= 800),
+    daily_protein_target REAL NOT NULL DEFAULT 90.0 CHECK (daily_protein_target >= 0),
+    units TEXT NOT NULL DEFAULT 'metric' CHECK (units IN ('metric', 'imperial')),
+    voice_enabled INTEGER NOT NULL DEFAULT 1,
+    notes TEXT NOT NULL DEFAULT '',
+    age INTEGER,
+    height_cm REAL,
+    weight_kg REAL,
+    preferred_exercises TEXT NOT NULL DEFAULT '["squat","surya_namaskar"]',
+    available_equipment TEXT NOT NULL DEFAULT '["bodyweight"]',
+    preferred_days TEXT NOT NULL DEFAULT '["Mon","Wed","Fri"]',
+    limitations TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT (datetime('now', 'utc')),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS workout_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    exercise_name TEXT NOT NULL,
+    source_type TEXT NOT NULL CHECK (source_type IN ('webcam', 'upload')),
+    started_at TEXT NOT NULL DEFAULT (datetime('now', 'utc')),
+    ended_at TEXT,
+    duration_seconds REAL NOT NULL DEFAULT 0.0 CHECK (duration_seconds >= 0),
+    capture_fps REAL,
+    total_reps INTEGER NOT NULL DEFAULT 0 CHECK (total_reps >= 0),
+    fsm_valid_reps INTEGER NOT NULL DEFAULT 0 CHECK (fsm_valid_reps >= 0),
+    ml_scored_reps INTEGER NOT NULL DEFAULT 0 CHECK (ml_scored_reps >= 0),
+    avg_ml_prob_good REAL,
+    model_key TEXT,
+    model_version TEXT,
+    fps_mismatch_warning INTEGER NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT '',
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_workout_sessions_user_started ON workout_sessions(user_id, started_at DESC);
+
+CREATE TABLE IF NOT EXISTS workout_reps (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL,
+    rep_number INTEGER NOT NULL CHECK (rep_number >= 1),
+    start_frame INTEGER,
+    inflection_frame INTEGER,
+    end_frame INTEGER,
+    min_knee_angle REAL,
+    depth_quality TEXT,
+    duration_seconds REAL CHECK (duration_seconds >= 0),
+    max_torso_incline REAL,
+    min_valgus_ratio REAL,
+    fsm_warnings_json TEXT NOT NULL DEFAULT '[]',
+    ml_status TEXT NOT NULL DEFAULT 'unavailable'
+        CHECK (ml_status IN ('scored', 'insufficient_landmarks', 'unavailable')),
+    ml_reason TEXT,
+    ml_prob_good REAL,
+    ml_label TEXT CHECK (ml_label IS NULL OR ml_label IN ('good', 'bad')),
+    ml_confidence_flag TEXT CHECK (ml_confidence_flag IS NULL OR ml_confidence_flag IN ('normal', 'low_confidence')),
+    ml_model_key TEXT,
+    features_json TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'utc')),
+    UNIQUE (session_id, rep_number),
+    FOREIGN KEY (session_id) REFERENCES workout_sessions(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_workout_reps_session ON workout_reps(session_id, rep_number);
+
+CREATE TABLE IF NOT EXISTS nutrition_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    meal_name TEXT NOT NULL,
+    meal_date TEXT NOT NULL,
+    meal_type TEXT NOT NULL DEFAULT 'snack',
+    quantity TEXT NOT NULL DEFAULT '1 serving',
+    calories REAL NOT NULL CHECK (calories >= 0),
+    protein_g REAL NOT NULL DEFAULT 0.0 CHECK (protein_g >= 0),
+    carbs_g REAL NOT NULL DEFAULT 0.0 CHECK (carbs_g >= 0),
+    fat_g REAL NOT NULL DEFAULT 0.0 CHECK (fat_g >= 0),
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'utc')),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_nutrition_user_date ON nutrition_logs(user_id, meal_date DESC);
+
+CREATE TABLE IF NOT EXISTS rehab_programs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    category TEXT NOT NULL,
+    difficulty TEXT NOT NULL CHECK (difficulty IN ('Beginner', 'Intermediate', 'Advanced')),
+    duration_weeks INTEGER NOT NULL CHECK (duration_weeks >= 1),
+    sessions_per_week INTEGER NOT NULL CHECK (sessions_per_week >= 1),
+    target_exercise TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    plan_json TEXT NOT NULL DEFAULT '[]',
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'utc'))
+);
+
+CREATE TABLE IF NOT EXISTS program_completions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    program_id INTEGER NOT NULL,
+    week_number INTEGER NOT NULL CHECK (week_number >= 1),
+    completed_at TEXT NOT NULL DEFAULT (datetime('now', 'utc')),
+    notes TEXT NOT NULL DEFAULT '',
+    UNIQUE (user_id, program_id, week_number),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (program_id) REFERENCES rehab_programs(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_program_completions_user ON program_completions(user_id, program_id);
+
+CREATE TABLE IF NOT EXISTS recommendations_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    category TEXT NOT NULL,
+    priority TEXT NOT NULL DEFAULT 'Medium' CHECK (priority IN ('Low', 'Medium', 'High')),
+    title TEXT NOT NULL,
+    message TEXT NOT NULL,
+    rationale TEXT NOT NULL DEFAULT '',
+    acknowledged INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'utc')),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_recommendations_user_created ON recommendations_log(user_id, created_at DESC);
+"""
+
+
+def _ensure_column(conn: sqlite3.Connection, table: str, column: str, definition: str) -> None:
+    """Safely add a missing column to an existing SQLite table without losing rows."""
+    cols = {str(r["name"]) for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+
+def _migrate_schema(conn: sqlite3.Connection) -> None:
+    """Apply idempotent Blueprint Batch 1 column migrations for existing databases."""
+    _ensure_column(conn, "user_profiles", "age", "INTEGER")
+    _ensure_column(conn, "user_profiles", "height_cm", "REAL")
+    _ensure_column(conn, "user_profiles", "weight_kg", "REAL")
+    _ensure_column(
+        conn,
+        "user_profiles",
+        "preferred_exercises",
+        "TEXT NOT NULL DEFAULT '[\"squat\",\"surya_namaskar\"]'",
+    )
+    _ensure_column(
+        conn,
+        "user_profiles",
+        "available_equipment",
+        "TEXT NOT NULL DEFAULT '[\"bodyweight\"]'",
+    )
+    _ensure_column(
+        conn,
+        "user_profiles",
+        "preferred_days",
+        "TEXT NOT NULL DEFAULT '[\"Mon\",\"Wed\",\"Fri\"]'",
+    )
+    _ensure_column(conn, "user_profiles", "limitations", "TEXT NOT NULL DEFAULT ''")
+
+    _ensure_column(conn, "nutrition_logs", "meal_type", "TEXT NOT NULL DEFAULT 'snack'")
+    _ensure_column(conn, "nutrition_logs", "quantity", "TEXT NOT NULL DEFAULT '1 serving'")
+
+
+def init_db(db_path: Optional[str] = None, seed_programs: bool = True) -> None:
+    """Create all 9 tables, indexes, safe migrations, and optional default rehab programs."""
+    with open_db(db_path) as conn:
+        conn.executescript(SCHEMA_SQL)
+        _migrate_schema(conn)
+        if seed_programs:
+            for prog in DEFAULT_REHAB_PROGRAMS:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO rehab_programs
+                        (slug, title, category, difficulty, duration_weeks,
+                         sessions_per_week, target_exercise, description, plan_json)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        prog["slug"],
+                        prog["title"],
+                        prog["category"],
+                        prog["difficulty"],
+                        prog["duration_weeks"],
+                        prog["sessions_per_week"],
+                        prog["target_exercise"],
+                        prog["description"],
+                        prog["plan_json"],
+                    ),
+                )
+        conn.commit()
+
+
+def list_tables(db_path: Optional[str] = None) -> List[str]:
+    """Return sorted list of user-defined tables in the database."""
+    with open_db(db_path) as conn:
+        rows = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        ).fetchall()
+    return [str(r["name"]) for r in rows]
+
+
+def create_workout_session(
+    user_id: int,
+    exercise_name: str,
+    source_type: str,
+    capture_fps: Optional[float] = None,
+    model_key: Optional[str] = None,
+    model_version: Optional[str] = MODEL_VERSION,
+    fps_mismatch_warning: bool = False,
+    notes: str = "",
+    db_path: Optional[str] = None,
+) -> int:
+    """Insert a new workout session and return its row ID."""
+    if source_type not in VALID_SOURCE_TYPES:
+        raise ValueError(f"Invalid source_type: {source_type}")
+    with open_db(db_path) as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO workout_sessions
+                (user_id, exercise_name, source_type, capture_fps,
+                 model_key, model_version, fps_mismatch_warning, notes)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                user_id,
+                exercise_name,
+                source_type,
+                capture_fps,
+                model_key,
+                model_version,
+                int(fps_mismatch_warning),
+                notes,
+            ),
+        )
+        conn.commit()
+        return int(cur.lastrowid)
+
+
+def add_workout_rep(
+    session_id: int,
+    rep_number: int,
+    *,
+    start_frame: Optional[int] = None,
+    inflection_frame: Optional[int] = None,
+    end_frame: Optional[int] = None,
+    min_knee_angle: Optional[float] = None,
+    depth_quality: Optional[str] = None,
+    duration_seconds: Optional[float] = None,
+    max_torso_incline: Optional[float] = None,
+    min_valgus_ratio: Optional[float] = None,
+    fsm_warnings: Optional[List[str]] = None,
+    ml_status: str = "unavailable",
+    ml_reason: Optional[str] = None,
+    ml_prob_good: Optional[float] = None,
+    ml_label: Optional[str] = None,
+    ml_confidence_flag: Optional[str] = None,
+    ml_model_key: Optional[str] = None,
+    features: Optional[Dict[str, Any]] = None,
+    db_path: Optional[str] = None,
+) -> int:
+    """Insert a completed rep record linked to a workout session."""
+    if ml_status not in VALID_ML_STATUSES:
+        raise ValueError(f"Invalid ml_status: {ml_status}")
+    with open_db(db_path) as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO workout_reps
+                (session_id, rep_number, start_frame, inflection_frame, end_frame,
+                 min_knee_angle, depth_quality, duration_seconds, max_torso_incline,
+                 min_valgus_ratio, fsm_warnings_json, ml_status, ml_reason,
+                 ml_prob_good, ml_label, ml_confidence_flag, ml_model_key, features_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                session_id,
+                rep_number,
+                start_frame,
+                inflection_frame,
+                end_frame,
+                min_knee_angle,
+                depth_quality,
+                duration_seconds,
+                max_torso_incline,
+                min_valgus_ratio,
+                json.dumps(fsm_warnings or []),
+                ml_status,
+                ml_reason,
+                ml_prob_good,
+                ml_label,
+                ml_confidence_flag,
+                ml_model_key,
+                json.dumps(features) if features is not None else None,
+            ),
+        )
+        conn.commit()
+        return int(cur.lastrowid)
+
+
+def get_session_reps(session_id: int, db_path: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Fetch all reps belonging to a session ordered by rep_number."""
+    with open_db(db_path) as conn:
+        rows = conn.execute(
+            "SELECT * FROM workout_reps WHERE session_id = ? ORDER BY rep_number ASC",
+            (session_id,),
+        ).fetchall()
+    return [dict(r) for r in rows]
