@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import sqlite3
 from typing import Any, Dict, Literal, Optional
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
@@ -18,7 +17,7 @@ from backend.auth import (
     revoke_session,
 )
 from backend.config import SESSION_COOKIE_NAME, SESSION_TTL_HOURS
-from backend.database import open_db
+from backend.database import DB_ERRORS, open_db
 from backend.deps import get_current_user, get_db_path
 
 logger = logging.getLogger(__name__)
@@ -87,7 +86,7 @@ def register(payload: RegisterPayload, request: Request, response: Response) -> 
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-    except (sqlite3.Error, RuntimeError) as exc:
+    except DB_ERRORS + (RuntimeError,) as exc:
         logger.exception("Database error during registration for email=%s", payload.email)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -104,7 +103,7 @@ def login(payload: LoginPayload, request: Request, response: Response) -> Dict[s
     db_path = get_db_path(request)
     try:
         user = authenticate_user(payload.email, payload.password, db_path=db_path)
-    except sqlite3.Error as exc:
+    except DB_ERRORS as exc:
         logger.exception("Database error during login for email=%s", payload.email)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

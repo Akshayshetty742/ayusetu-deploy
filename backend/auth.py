@@ -15,13 +15,12 @@ import hashlib
 import logging
 import re
 import secrets
-import sqlite3
 from typing import Any, Dict, Optional, Tuple
 
 import bcrypt
 
 from backend.config import BCRYPT_ROUNDS, SESSION_TTL_HOURS
-from backend.database import get_db_path as resolve_db_path, open_db
+from backend.database import INTEGRITY_ERRORS, get_db_path as resolve_db_path, open_db
 
 logger = logging.getLogger(__name__)
 
@@ -104,7 +103,7 @@ def register_user(
                 (user_id,),
             )
             conn.commit()
-        except sqlite3.IntegrityError as exc:
+        except INTEGRITY_ERRORS as exc:
             conn.rollback()
             logger.info("Registration rejected (duplicate email=%s db=%s)", clean_email, resolved)
             raise ValueError("An account with this email already exists.") from exc
