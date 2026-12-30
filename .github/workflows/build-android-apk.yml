@@ -41,8 +41,8 @@ jobs:
           java-version: "21"
           cache: "gradle"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
 
       - name: Build debug APK
         run: cd frontend/android && chmod +x gradlew && ./gradlew assembleDebug
