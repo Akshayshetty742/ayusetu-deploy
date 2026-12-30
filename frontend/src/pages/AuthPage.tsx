@@ -13,6 +13,7 @@ import {
   User as UserIcon,
 } from "lucide-react";
 import { apiRequest, ApiError } from "../api";
+import { AppDownloadBanner } from "../components/AppDownloadBanner";
 import { BrandLogo } from "../components/BrandLogo";
 import type { User } from "../types";
 
@@ -351,6 +352,8 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
               {mode === "login" ? "Create an account" : "Sign in"}
             </button>
           </p>
+
+          <AppDownloadBanner />
         </div>
 
         {/* Subtle, unobtrusive research disclaimer micro-caption */}

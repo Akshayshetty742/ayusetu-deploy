@@ -11,6 +11,9 @@ concurrency:
   group: android-apk
   cancel-in-progress: true
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-24.04
@@ -53,3 +56,15 @@ jobs:
           name: AYUSETU-debug-apk
           path: frontend/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Prepare APK for GitHub Release
+        run: cp frontend/android/app/build/outputs/apk/debug/app-debug.apk frontend/android/app/build/outputs/apk/debug/AYUSETU-debug.apk
+
+      - name: Publish rolling latest GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: AYUSETU Android App (Latest)
+          body: Latest Android debug APK build of AYUSETU.
+          make_latest: "true"
+          files: frontend/android/app/build/outputs/apk/debug/AYUSETU-debug.apk
