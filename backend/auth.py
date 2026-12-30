@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import hashlib
+import logging
 import re
 import secrets
 import sqlite3
@@ -20,10 +21,13 @@ from typing import Any, Dict, Optional, Tuple
 import bcrypt
 
 from backend.config import BCRYPT_ROUNDS, SESSION_TTL_HOURS
-from backend.database import open_db
+from backend.database import get_db_path as resolve_db_path, open_db
+
+logger = logging.getLogger(__name__)
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 MIN_PASSWORD_LEN = 8
+MAX_PASSWORD_BYTES = 72
 
 
 def _utc_now() -> datetime:
@@ -42,8 +46,11 @@ def hash_password(password: str, rounds: int = BCRYPT_ROUNDS) -> str:
     """Hash a plaintext password using bcrypt with a fresh random salt."""
     if not isinstance(password, str) or len(password) < MIN_PASSWORD_LEN:
         raise ValueError(f"Password must be at least {MIN_PASSWORD_LEN} characters long.")
+    password_bytes = password.encode("utf-8")
+    if len(password_bytes) > MAX_PASSWORD_BYTES:
+        raise ValueError(f"Password must not exceed {MAX_PASSWORD_BYTES} bytes.")
     salt = bcrypt.gensalt(rounds=rounds)
-    return bcrypt.hashpw(password.encode("utf-8"), salt).decode("utf-8")
+    return bcrypt.hashpw(password_bytes, salt).decode("utf-8")
 
 
 def verify_password(password: str, password_hash: str) -> bool:
@@ -81,7 +88,8 @@ def register_user(
     pw_hash = hash_password(password, rounds=bcrypt_rounds)
     clean_name = (full_name or "").strip()
 
-    with open_db(db_path) as conn:
+    resolved = resolve_db_path(db_path)
+    with open_db(resolved) as conn:
         try:
             cur = conn.execute(
                 """
@@ -97,12 +105,18 @@ def register_user(
             )
             conn.commit()
         except sqlite3.IntegrityError as exc:
+            conn.rollback()
+            logger.info("Registration rejected (duplicate email=%s db=%s)", clean_email, resolved)
             raise ValueError("An account with this email already exists.") from exc
 
         row = conn.execute(
             "SELECT id, email, full_name, role, is_active, created_at FROM users WHERE id = ?",
             (user_id,),
         ).fetchone()
+    if row is None:
+        logger.error("User id=%d missing after commit on db=%s", user_id, resolved)
+        raise RuntimeError("Failed to persist newly registered user account.")
+    logger.info("Registered user id=%d email=%s db=%s", user_id, clean_email, resolved)
     return dict(row)
 
 
@@ -116,19 +130,28 @@ def authenticate_user(
     try:
         clean_email = normalize_email(email)
     except ValueError:
+        logger.info("Login failed: invalid email format")
         return None
 
-    with open_db(db_path) as conn:
+    resolved = resolve_db_path(db_path)
+    with open_db(resolved) as conn:
         row = conn.execute(
-            "SELECT id, email, full_name, password_hash, role, is_active, created_at FROM users WHERE email = ?",
+            "SELECT id, email, full_name, password_hash, role, is_active, created_at "
+            "FROM users WHERE LOWER(TRIM(email)) = ?",
             (clean_email,),
         ).fetchone()
 
-    if row is None or not bool(row["is_active"]):
+    if row is None:
+        logger.info("Login failed: no account found for email=%s db=%s", clean_email, resolved)
+        return None
+    if not bool(row["is_active"]):
+        logger.info("Login failed: inactive account id=%d email=%s", int(row["id"]), clean_email)
         return None
     if not verify_password(password, str(row["password_hash"])):
+        logger.info("Login failed: password mismatch for id=%d email=%s", int(row["id"]), clean_email)
         return None
 
+    logger.info("Authenticated user id=%d email=%s db=%s", int(row["id"]), clean_email, resolved)
     return {
         "id": int(row["id"]),
         "email": str(row["email"]),

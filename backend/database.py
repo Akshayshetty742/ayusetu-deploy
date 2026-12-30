@@ -18,10 +18,15 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import json
+import logging
+import os
+from pathlib import Path
 import sqlite3
 from typing import Any, Dict, Generator, List, Optional
 
 from backend.config import DEFAULT_DB_PATH, MODEL_VERSION
+
+logger = logging.getLogger(__name__)
 
 VALID_GOALS = [
     "Rehabilitation & Joint Mobility",
@@ -105,17 +110,22 @@ DEFAULT_REHAB_PROGRAMS = [
 
 
 def get_db_path(db_path: Optional[str] = None) -> str:
-    return db_path or DEFAULT_DB_PATH
+    return str(Path(db_path or DEFAULT_DB_PATH).resolve())
 
 
 @contextmanager
 def open_db(db_path: Optional[str] = None) -> Generator[sqlite3.Connection, None, None]:
     """Yield an open SQLite connection with foreign keys enabled; always close."""
-    conn = sqlite3.connect(get_db_path(db_path))
+    resolved = get_db_path(db_path)
+    conn = sqlite3.connect(resolved)
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA foreign_keys = ON;")
         yield conn
+    except sqlite3.Error:
+        conn.rollback()
+        logger.exception("SQLite error on database %s", resolved)
+        raise
     finally:
         conn.close()
 
@@ -310,7 +320,15 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
 
 def init_db(db_path: Optional[str] = None, seed_programs: bool = True) -> None:
     """Create all 9 tables, indexes, safe migrations, and optional default rehab programs."""
-    with open_db(db_path) as conn:
+    resolved = get_db_path(db_path)
+    existed = Path(resolved).exists()
+    if os.environ.get("RENDER") and not os.environ.get("AYUSETU_APP_DB_PATH"):
+        logger.warning(
+            "Running on Render without AYUSETU_APP_DB_PATH: SQLite DB at %s is on an "
+            "ephemeral filesystem and will reset on redeploys/restarts.",
+            resolved,
+        )
+    with open_db(resolved) as conn:
         conn.executescript(SCHEMA_SQL)
         _migrate_schema(conn)
         if seed_programs:
@@ -335,6 +353,13 @@ def init_db(db_path: Optional[str] = None, seed_programs: bool = True) -> None:
                     ),
                 )
         conn.commit()
+        user_count = int(conn.execute("SELECT COUNT(*) FROM users").fetchone()[0])
+    logger.info(
+        "Initialized SQLite DB at %s (existed=%s, users=%d)",
+        resolved,
+        existed,
+        user_count,
+    )
 
 
 def list_tables(db_path: Optional[str] = None) -> List[str]:

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
+import sqlite3
 from typing import Any, Dict, Literal, Optional
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from backend.auth import (
     authenticate_user,
@@ -19,6 +21,7 @@ from backend.config import SESSION_COOKIE_NAME, SESSION_TTL_HOURS
 from backend.database import open_db
 from backend.deps import get_current_user, get_db_path
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 COOKIE_SECURE = os.environ.get("AYUSETU_COOKIE_SECURE", "false").lower() == "true"
@@ -44,10 +47,20 @@ class RegisterPayload(BaseModel):
     password: str = Field(..., min_length=8, max_length=128)
     full_name: str = Field(default="", max_length=120)
 
+    @field_validator("email", mode="before")
+    @classmethod
+    def _normalize_email(cls, value: Any) -> Any:
+        return value.strip().lower() if isinstance(value, str) else value
+
 
 class LoginPayload(BaseModel):
     email: str = Field(..., min_length=5, max_length=254)
     password: str = Field(..., min_length=1, max_length=128)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _normalize_email(cls, value: Any) -> Any:
+        return value.strip().lower() if isinstance(value, str) else value
 
 
 def _set_session_cookie(response: Response, raw_token: str) -> None:
@@ -74,6 +87,12 @@ def register(payload: RegisterPayload, request: Request, response: Response) -> 
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except (sqlite3.Error, RuntimeError) as exc:
+        logger.exception("Database error during registration for email=%s", payload.email)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to save account due to a server database error.",
+        ) from exc
 
     raw_token, expires_at = create_session(user["id"], db_path=db_path)
     _set_session_cookie(response, raw_token)
@@ -83,7 +102,14 @@ def register(payload: RegisterPayload, request: Request, response: Response) -> 
 @router.post("/login")
 def login(payload: LoginPayload, request: Request, response: Response) -> Dict[str, Any]:
     db_path = get_db_path(request)
-    user = authenticate_user(payload.email, payload.password, db_path=db_path)
+    try:
+        user = authenticate_user(payload.email, payload.password, db_path=db_path)
+    except sqlite3.Error as exc:
+        logger.exception("Database error during login for email=%s", payload.email)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to verify credentials due to a server database error.",
+        ) from exc
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

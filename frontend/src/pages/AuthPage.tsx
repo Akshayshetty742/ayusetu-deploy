@@ -17,7 +17,7 @@ import { BrandLogo } from "../components/BrandLogo";
 import type { User } from "../types";
 
 interface AuthPageProps {
-  onAuthenticated: (user: User) => void;
+  onAuthenticated: (user: User, mode: "login" | "register") => Promise<void>;
 }
 
 const FEATURES = [
@@ -48,20 +48,31 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
   const [error, setError] = useState<string | null>(null);
 
   const switchMode = (next: "login" | "register") => {
+    if (loading || next === mode) return;
     setMode(next);
     setError(null);
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setError(null);
 
-    if (!email.trim() || !email.includes("@")) {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(normalizedEmail)) {
       setError("Please enter a valid email address.");
+      return;
+    }
+    if (mode === "login" && !password) {
+      setError("Please enter your password.");
       return;
     }
     if (mode === "register" && password.length < 8) {
       setError("Password must be at least 8 characters long.");
+      return;
+    }
+    if (mode === "register" && new TextEncoder().encode(password).length > 72) {
+      setError("Password must not exceed 72 bytes.");
       return;
     }
 
@@ -70,16 +81,35 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
       const endpoint = mode === "login" ? "/api/auth/login" : "/api/auth/register";
       const payload =
         mode === "login"
-          ? { email: email.trim(), password }
-          : { email: email.trim(), password, full_name: fullName.trim() };
+          ? { email: normalizedEmail, password }
+          : { email: normalizedEmail, password, full_name: fullName.trim() };
 
-      const data = await apiRequest<{ user: User }>(endpoint, {
+      const data = await apiRequest<{ user?: User; expires_at?: string }>(endpoint, {
         method: "POST",
         body: JSON.stringify(payload),
       });
-      onAuthenticated(data.user);
+
+      if (
+        !data?.user ||
+        typeof data.user.id !== "number" ||
+        !data.user.email ||
+        !data.expires_at
+      ) {
+        throw new ApiError(
+          "Server did not return a valid authenticated session. Please try again.",
+          500
+        );
+      }
+
+      await onAuthenticated(data.user, mode);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Authentication failed. Please try again.");
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else if (err instanceof Error && err.message) {
+        setError(`Network error: ${err.message}`);
+      } else {
+        setError("Authentication failed. Please try again.");
+      }
     } finally {
       setLoading(false);
     }
