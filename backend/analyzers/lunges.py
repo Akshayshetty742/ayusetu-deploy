@@ -57,9 +57,9 @@ class LungeAnalyzer(ExerciseAnalyzer):
         *,
         stand_angle: float = 160.0,
         descent_angle: float = 140.0,
-        target_depth_angle: float = 95.0,
+        target_depth_angle: float = 100.0,  # Calibrated on UI-PRMD m03 Kinect Euler-X (BalAcc peak 61.0%)
         deep_depth_angle: float = 85.0,
-        max_torso_lean: float = 28.0,
+        max_torso_lean: float = 18.0,       # Calibrated on UI-PRMD m03 3D FK torso lean (OPT max 13.6°, AUC 0.861)
         smoothing_alpha: float = 0.60,
         min_rep_duration: float = 0.60,
         min_rom: float = 25.0,
