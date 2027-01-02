@@ -131,7 +131,9 @@ export function HistoryPage() {
               </p>
             </div>
             <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 font-mono text-xs font-semibold text-teal-300 tabular-nums">
-              {selected.reps.length} Rep(s)
+              {s.exercise_name === "plank"
+                ? `${s.duration_seconds.toFixed(1)}s Hold (${selected.reps.length} segment${selected.reps.length === 1 ? "" : "s"})`
+                : `${selected.reps.length} Rep(s)`}
             </span>
           </div>
 
@@ -285,15 +287,25 @@ export function HistoryPage() {
               <div className="mt-4 grid grid-cols-3 gap-2.5 text-center text-xs">
                 <div className="rounded-xl border border-white/[0.06] bg-surface-950/70 p-2.5">
                   <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                    {s.exercise_name === "surya_namaskar" ? "Rounds" : "Reps"}
+                    {s.exercise_name === "surya_namaskar"
+                      ? "Rounds"
+                      : s.exercise_name === "plank"
+                      ? "Hold"
+                      : "Reps"}
                   </p>
                   <p className="mt-0.5 font-mono text-base font-bold text-white tabular-nums">
-                    {s.total_reps}
+                    {s.exercise_name === "plank"
+                      ? `${s.duration_seconds.toFixed(1)}s`
+                      : s.total_reps}
                   </p>
                 </div>
                 <div className="rounded-xl border border-white/[0.06] bg-surface-950/70 p-2.5">
                   <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                    {s.exercise_name === "surya_namaskar" ? "Steps" : "Valid"}
+                    {s.exercise_name === "surya_namaskar"
+                      ? "Steps"
+                      : s.exercise_name === "plank"
+                      ? "Segments"
+                      : "Valid"}
                   </p>
                   <p className="mt-0.5 font-mono text-base font-bold text-emerald-300 tabular-nums">
                     {s.fsm_valid_reps}
@@ -341,15 +353,38 @@ function NonSquatRepCard({
 }) {
   const isSurya = exerciseName === "surya_namaskar";
   const isPushup = exerciseName === "pushups";
+  const isPlank = exerciseName === "plank";
+  const isCurl = exerciseName === "bicep_curls";
+  const isJack = exerciseName === "jumping_jacks";
   const primaryLabel = isSurya
     ? "Torso Vertical"
-    : isPushup
+    : isPushup || isCurl
     ? "Min Elbow"
+    : isPlank
+    ? "Min Body Line"
+    : isJack
+    ? "Peak Abduction"
     : "Front Knee";
-  const secondaryLabel = isPushup ? "Min Body Line" : "Max Torso Lean";
+  const secondaryLabel = isPushup
+    ? "Min Body Line"
+    : isPlank
+    ? "Hold Duration"
+    : isCurl
+    ? "Max Elbow Drift"
+    : isJack
+    ? "Peak Spread"
+    : "Max Torso Lean";
   const secondaryValue = isPushup
     ? rep.min_valgus_ratio !== null
       ? `${rep.min_valgus_ratio.toFixed(1)}°`
+      : "—"
+    : isPlank
+    ? rep.duration_seconds !== null
+      ? `${rep.duration_seconds.toFixed(1)}s`
+      : "—"
+    : isJack
+    ? rep.min_valgus_ratio !== null
+      ? `${rep.min_valgus_ratio.toFixed(2)}x`
       : "—"
     : rep.max_torso_incline !== null
     ? `${rep.max_torso_incline.toFixed(1)}°`
@@ -365,7 +400,11 @@ function NonSquatRepCard({
           </span>
           <div>
             <p className="font-display text-sm font-bold text-white">
-              {isSurya ? rep.depth_quality || `Pose Step ${rep.rep_number}` : `Repetition ${rep.rep_number}`}
+              {isSurya
+                ? rep.depth_quality || `Pose Step ${rep.rep_number}`
+                : isPlank
+                ? `Hold Segment ${rep.rep_number}`
+                : `Repetition ${rep.rep_number}`}
             </p>
             <p className="font-mono text-[11px] text-slate-400 tabular-nums">
               {rep.duration_seconds !== null ? `${rep.duration_seconds.toFixed(2)}s` : "—"}

@@ -70,9 +70,9 @@ class PushupAnalyzer(ExerciseAnalyzer):
     def __init__(
         self,
         *,
-        up_angle: float = 155.0,
+        up_angle: float = 160.0,
         descent_angle: float = 140.0,
-        target_depth_angle: float = 95.0,
+        target_depth_angle: float = 90.0,
         partial_depth_angle: float = 115.0,
         min_body_line_angle: float = 152.0,
         hip_dev_threshold: float = 0.08,

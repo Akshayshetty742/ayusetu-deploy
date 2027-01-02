@@ -14,24 +14,26 @@ import numpy as np
 import pytest
 
 from backend.analyzers.base import get_analyzer_registry
+from backend.analyzers.bicep_curls import BicepCurlAnalyzer
 from backend.analyzers.geometry import (
     LEFT_ANKLE,
+    LEFT_ELBOW,
     LEFT_HIP,
     LEFT_KNEE,
     LEFT_SHOULDER,
+    LEFT_WRIST,
+    NOSE,
     RIGHT_ANKLE,
+    RIGHT_ELBOW,
     RIGHT_HIP,
     RIGHT_KNEE,
     RIGHT_SHOULDER,
-)
-from backend.analyzers.lunges import EXERCISE_DISCLAIMER, LungeAnalyzer
-from backend.analyzers.pushups import PushupAnalyzer
-from backend.analyzers.surya_namaskar import (
-    LEFT_ELBOW,
-    LEFT_WRIST,
-    RIGHT_ELBOW,
     RIGHT_WRIST,
 )
+from backend.analyzers.jumping_jacks import JumpingJackAnalyzer
+from backend.analyzers.lunges import EXERCISE_DISCLAIMER, LungeAnalyzer
+from backend.analyzers.plank import PlankAnalyzer
+from backend.analyzers.pushups import PushupAnalyzer
 from backend.main import create_app
 
 
@@ -115,14 +117,176 @@ def _make_pushup_frame(elbow_deg: float, hip_y_offset: float = 0.0) -> np.ndarra
     return lm
 
 
-def test_registry_contains_lunges_and_pushups() -> None:
+def test_registry_contains_all_rule_exercises() -> None:
     reg = get_analyzer_registry()
-    assert "lunges" in reg
-    assert "pushups" in reg
-    assert reg["lunges"].uses_sequence_pipeline is False
-    assert reg["pushups"].uses_sequence_pipeline is False
-    assert reg["lunges"]().exercise_key == "lunges"
-    assert reg["pushups"]().exercise_key == "pushups"
+    for key in ("pushups", "bicep_curls", "lunges", "plank", "jumping_jacks"):
+        assert key in reg
+        assert reg[key].uses_sequence_pipeline is False
+        assert reg[key]().exercise_key == key
+
+
+def _make_bicep_curl_frame(elbow_deg: float, shoulder_swing_deg: float = 10.0) -> np.ndarray:
+    """Front/side synthetic bicep curl with controllable elbow angle & hip-shoulder-elbow swing."""
+    lm = _blank_landmarks()
+    sh = (0.45, 0.30)
+    hip = (0.45, 0.58)
+    # Upper arm angles forward/outward from downward vertical (+y) by shoulder_swing_deg
+    sw_rad = math.radians(shoulder_swing_deg)
+    el = (sh[0] + 0.16 * math.sin(sw_rad), sh[1] + 0.16 * math.cos(sw_rad))
+    vs = np.array([sh[0] - el[0], sh[1] - el[1]], dtype=np.float64)
+    base_ang = math.degrees(math.atan2(vs[1], vs[0]))
+    wr = _point_at_angle(el, 0.15, base_ang + elbow_deg)
+
+    for idx in (LEFT_SHOULDER, RIGHT_SHOULDER):
+        lm[idx, :3] = (sh[0], sh[1], 0.0 if idx == LEFT_SHOULDER else 0.05)
+    for idx in (LEFT_HIP, RIGHT_HIP):
+        lm[idx, :3] = (hip[0], hip[1], 0.0 if idx == LEFT_HIP else 0.05)
+    for idx in (LEFT_ELBOW, RIGHT_ELBOW):
+        lm[idx, :3] = (el[0], el[1], 0.0 if idx == LEFT_ELBOW else 0.05)
+    for idx in (LEFT_WRIST, RIGHT_WRIST):
+        lm[idx, :3] = (wr[0], wr[1], 0.0 if idx == LEFT_WRIST else 0.05)
+    return lm
+
+
+def _make_plank_frame(hip_y_offset: float = 0.0, vertical: bool = False) -> np.ndarray:
+    """Side-view synthetic horizontal plank frame."""
+    lm = _blank_landmarks()
+    if vertical:
+        sh, hip, ank = (0.50, 0.25), (0.50, 0.55), (0.50, 0.85)
+    else:
+        sh, hip, ank = (0.25, 0.50), (0.52, 0.50 + hip_y_offset), (0.80, 0.50)
+    for idx in (LEFT_SHOULDER, RIGHT_SHOULDER):
+        lm[idx, :3] = (sh[0], sh[1], 0.0 if idx == LEFT_SHOULDER else 0.05)
+    for idx in (LEFT_HIP, RIGHT_HIP):
+        lm[idx, :3] = (hip[0], hip[1], 0.0 if idx == LEFT_HIP else 0.05)
+    for idx in (LEFT_ANKLE, RIGHT_ANKLE):
+        lm[idx, :3] = (ank[0], ank[1], 0.0 if idx == LEFT_ANKLE else 0.05)
+    return lm
+
+
+def _make_jumping_jack_frame(open_pose: bool, hands_up: bool | None = None, feet_wide: bool | None = None) -> np.ndarray:
+    """Front-view synthetic jumping jack frame."""
+    h_up = open_pose if hands_up is None else hands_up
+    f_wide = open_pose if feet_wide is None else feet_wide
+    lm = _blank_landmarks()
+    lm[NOSE, :3] = (0.50, 0.16, 0.0)
+    lm[LEFT_SHOULDER, :3] = (0.42, 0.28, 0.0)
+    lm[RIGHT_SHOULDER, :3] = (0.58, 0.28, 0.0)
+    lm[LEFT_HIP, :3] = (0.44, 0.52, 0.0)
+    lm[RIGHT_HIP, :3] = (0.56, 0.52, 0.0)
+    if h_up:
+        lm[LEFT_WRIST, :3] = (0.35, 0.08, 0.0)
+        lm[RIGHT_WRIST, :3] = (0.65, 0.08, 0.0)
+    else:
+        lm[LEFT_WRIST, :3] = (0.38, 0.56, 0.0)
+        lm[RIGHT_WRIST, :3] = (0.62, 0.56, 0.0)
+    if f_wide:
+        # shoulder_width = 0.16; wide spread = 0.30 (1.88x)
+        lm[LEFT_ANKLE, :3] = (0.35, 0.88, 0.0)
+        lm[RIGHT_ANKLE, :3] = (0.65, 0.88, 0.0)
+    else:
+        # closed spread = 0.10 (0.62x)
+        lm[LEFT_ANKLE, :3] = (0.45, 0.88, 0.0)
+        lm[RIGHT_ANKLE, :3] = (0.55, 0.88, 0.0)
+    return lm
+
+
+def test_bicep_curl_full_rep_and_elbow_drift_warning() -> None:
+    az = BicepCurlAnalyzer(smoothing_alpha=1.0, min_rep_duration=0.35)
+    az.reset(fps=10.0)
+    angles = [165, 150, 130, 100, 70, 52, 65, 105, 138, 155, 165]
+    for i, ang in enumerate(angles):
+        az.process_landmarks(_make_bicep_curl_frame(ang, shoulder_swing_deg=12.0), i, i * 0.1)
+
+    clean = az.finalize_session()
+    assert clean.total_reps == 1
+    assert clean.valid_reps == 1
+    assert clean.reps[0].depth_quality == "Full Curl"
+    assert clean.reps[0].warnings == []
+
+    # Rep with excessive shoulder swing (hip-shoulder-elbow > 35 deg)
+    az.reset(fps=10.0)
+    for i, ang in enumerate(angles):
+        az.process_landmarks(_make_bicep_curl_frame(ang, shoulder_swing_deg=48.0), i, i * 0.1)
+    swing = az.finalize_session()
+    assert swing.total_reps == 1
+    assert any("shoulder swing" in w.lower() for w in swing.reps[0].warnings)
+
+
+def test_plank_hold_timer_and_sag_pike_pause() -> None:
+    az = PlankAnalyzer(smoothing_alpha=1.0, min_segment_seconds=0.5)
+    az.reset(fps=10.0)
+
+    ts = 0.0
+    # 1.5s good plank hold (16 frames at 0.1s)
+    for i in range(16):
+        res = az.process_landmarks(_make_plank_frame(hip_y_offset=0.0), i, ts)
+        ts += 0.1
+    assert res.phase == "HOLDING"
+    assert abs(res.metrics["hold_seconds"] - 1.5) < 0.05
+
+    # Hip sag pauses timer & emits warning
+    sag_res = az.process_landmarks(_make_plank_frame(hip_y_offset=0.10), 16, ts)
+    ts += 0.1
+    assert sag_res.phase == "PAUSED"
+    assert sag_res.metrics["timer_running"] is False
+    assert sag_res.metrics["alignment_status"] == "hip_sag"
+    hold_after_sag = sag_res.metrics["hold_seconds"]
+
+    # Another sag frame must NOT advance timer
+    sag_res2 = az.process_landmarks(_make_plank_frame(hip_y_offset=0.10), 17, ts)
+    ts += 0.1
+    assert sag_res2.metrics["hold_seconds"] == hold_after_sag
+
+    # Hip pike also pauses and warns
+    pike_res = az.process_landmarks(_make_plank_frame(hip_y_offset=-0.10), 18, ts)
+    ts += 0.1
+    assert pike_res.phase == "PAUSED"
+    assert pike_res.metrics["alignment_status"] == "hip_pike"
+
+    # Non-horizontal standing pose must not run timer
+    vert_res = az.process_landmarks(_make_plank_frame(vertical=True), 19, ts)
+    assert vert_res.metrics["timer_running"] is False
+
+    summary = az.finalize_session()
+    assert summary.metadata["is_hold_exercise"] is True
+    assert abs(summary.metadata["hold_seconds"] - 1.5) < 0.05
+    assert summary.total_reps == 1
+
+
+def test_jumping_jack_rep_count_and_partial_cues() -> None:
+    az = JumpingJackAnalyzer(smoothing_alpha=1.0, min_rep_duration=0.3)
+    az.reset(fps=10.0)
+
+    seq = [
+        _make_jumping_jack_frame(False),
+        _make_jumping_jack_frame(False),
+        _make_jumping_jack_frame(True),
+        _make_jumping_jack_frame(True),
+        _make_jumping_jack_frame(True),
+        _make_jumping_jack_frame(False),
+        _make_jumping_jack_frame(False),
+        # Rep 2
+        _make_jumping_jack_frame(True),
+        _make_jumping_jack_frame(True),
+        _make_jumping_jack_frame(True),
+        _make_jumping_jack_frame(False),
+    ]
+    for i, lm in enumerate(seq):
+        az.process_landmarks(lm, i, i * 0.15)
+
+    summary = az.finalize_session()
+    assert summary.total_reps == 2
+    assert summary.valid_reps == 2
+    assert summary.reps[0].depth_quality == "Full Jack"
+
+    # Half-pose (hands up, feet still closed) should NOT transition to OPEN or count rep
+    az.reset(fps=10.0)
+    half = _make_jumping_jack_frame(False, hands_up=True, feet_wide=False)
+    res_half = az.process_landmarks(half, 0, 0.0)
+    assert res_half.phase == "CLOSED"
+    assert any("feet wider" in c.lower() for c in res_half.cues)
+    assert az.finalize_session().total_reps == 0
 
 
 def test_lunge_full_rep_and_torso_lean_warning() -> None:
@@ -238,7 +402,7 @@ def test_rule_exercise_endpoints_and_temp_cleanup(tmp_path: Path) -> None:
         listing = client.get("/api/analyze/exercise/list")
         assert listing.status_code == 200
         keys = {e["exercise_key"] for e in listing.json()["exercises"]}
-        assert keys == {"lunges", "pushups"}
+        assert keys == {"pushups", "bicep_curls", "lunges", "plank", "jumping_jacks"}
         assert listing.json()["disclaimer"] == EXERCISE_DISCLAIMER
 
         # Unsupported exercise 404
@@ -276,7 +440,7 @@ def test_rule_exercise_endpoints_and_temp_cleanup(tmp_path: Path) -> None:
             writer.write(np.zeros((64, 64, 3), dtype=np.uint8))
         writer.release()
 
-        for ex in ("lunges", "pushups"):
+        for ex in ("pushups", "bicep_curls", "lunges", "plank", "jumping_jacks"):
             resp = client.post(
                 f"/api/analyze/exercise/{ex}/upload",
                 files={"file": ("tiny.mp4", vid_path.read_bytes(), "video/mp4")},
@@ -295,9 +459,9 @@ def test_rule_exercise_endpoints_and_temp_cleanup(tmp_path: Path) -> None:
         }
         assert after_tmp == before_tmp
 
-        # Authenticated WebSocket smoke test for both exercises
+        # Authenticated WebSocket smoke test for all 5 rule-based exercises
         fake_b64 = base64.b64encode(b"jpeg-placeholder").decode("ascii")
-        for ex in ("lunges", "pushups"):
+        for ex in ("pushups", "bicep_curls", "lunges", "plank", "jumping_jacks"):
             with client.websocket_connect(f"/api/analyze/exercise/{ex}/live") as ws:
                 ws.send_json({"type": "frame", "data": fake_b64, "timestamp_s": 0.1})
                 frame_msg = ws.receive_json()

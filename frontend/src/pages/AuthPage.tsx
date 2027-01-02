@@ -191,7 +191,7 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
             <span>Private by design &mdash; uploaded videos are never stored after analysis.</span>
           </div>
           <span className="hidden xl:inline text-[11px] text-slate-500">
-            Squats &bull; Surya Namaskar &bull; Lunges &bull; Push-ups
+            Squats &bull; Surya Namaskar &bull; Push-Ups &bull; Bicep Curls &bull; Lunges &bull; Plank &bull; Jumping Jacks
           </span>
         </div>
       </section>

@@ -22,8 +22,8 @@ from backend.routers.platform import NUTRITION_DISCLAIMER
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
 SURYA_RULE_DISCLAIMER = (
-    "Surya Namaskar, Lunges, and Push-ups use rule-based geometric verifiers "
-    "(NOT trained ML classifiers or clinically validated devices)."
+    "Surya Namaskar, Push-ups, Bicep Curls, Lunges, Plank, and Jumping Jacks "
+    "use rule-based geometric verifiers (NOT trained ML classifiers or clinically validated devices)."
 )
 
 

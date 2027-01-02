@@ -483,7 +483,7 @@ export function Biomechanics3DCard({ userName, goal, onNavigate }: Biomechanics3
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-2 text-[11px] font-medium text-slate-400">
             <span className="inline-flex items-center gap-1.5">
               <Sparkles className="h-3.5 w-3.5 text-teal-400" />
-              Squat &bull; Surya Namaskar &bull; Lunges &bull; Push-ups
+              Squat &bull; Surya Namaskar &bull; Push-Ups &bull; Bicep Curls &bull; Lunges &bull; Plank &bull; Jumping Jacks
             </span>
             <span className="inline-flex items-center gap-1.5 text-slate-500">
               <Move3d className="h-3.5 w-3.5 text-cyan-400" />

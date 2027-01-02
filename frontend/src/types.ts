@@ -10,13 +10,19 @@ export type PageKey =
   | "recommendations"
   | "settings";
 
-export type RuleExerciseKey = "lunges" | "pushups";
+export type RuleExerciseKey =
+  | "pushups"
+  | "bicep_curls"
+  | "lunges"
+  | "plank"
+  | "jumping_jacks";
 
 export interface RuleExerciseInfo {
   exercise_key: RuleExerciseKey;
   display_name: string;
   camera_tip: string;
   primary_metric: string;
+  is_hold_exercise?: boolean;
   verifier_type: string;
 }
 
@@ -43,6 +49,9 @@ export interface RuleExerciseSummary {
   valid_reps: number;
   frames_seen?: number;
   frames_detected?: number;
+  is_hold_exercise?: boolean;
+  hold_seconds?: number;
+  longest_hold_seconds?: number;
   reps?: RuleExerciseRep[];
   disclaimer: string;
 }

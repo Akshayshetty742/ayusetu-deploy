@@ -55,9 +55,9 @@ class LungeAnalyzer(ExerciseAnalyzer):
     def __init__(
         self,
         *,
-        stand_angle: float = 155.0,
+        stand_angle: float = 160.0,
         descent_angle: float = 140.0,
-        target_depth_angle: float = 100.0,
+        target_depth_angle: float = 95.0,
         deep_depth_angle: float = 85.0,
         max_torso_lean: float = 28.0,
         smoothing_alpha: float = 0.60,

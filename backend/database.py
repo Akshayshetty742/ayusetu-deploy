@@ -77,7 +77,15 @@ VALID_SOURCE_TYPES = ["webcam", "upload"]
 VALID_ML_STATUSES = ["scored", "insufficient_landmarks", "unavailable"]
 
 VALID_MEAL_TYPES = ["breakfast", "lunch", "dinner", "snack"]
-VALID_EXERCISES = ["squat", "surya_namaskar", "lunges", "pushups"]
+VALID_EXERCISES = [
+    "squat",
+    "surya_namaskar",
+    "pushups",
+    "bicep_curls",
+    "lunges",
+    "plank",
+    "jumping_jacks",
+]
 VALID_EQUIPMENT = ["bodyweight", "mat", "resistance_bands", "dumbbells", "chair"]
 VALID_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 

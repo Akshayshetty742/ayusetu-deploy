@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Activity,
   AlertTriangle,
+  ArrowUpRight,
   Camera,
   CameraOff,
   CheckCircle2,
@@ -9,6 +11,8 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Sun,
+  Timer,
   UploadCloud,
   Volume2,
   VolumeX,
@@ -27,6 +31,7 @@ import {
 import { RuleVerifierNote } from "../components/ResearchBadge";
 import { TiltCard3D } from "../components/TiltCard3D";
 import type {
+  PageKey,
   RuleExerciseInfo,
   RuleExerciseKey,
   RuleExerciseRep,
@@ -49,24 +54,67 @@ const POSE_EDGES: Array<[number, number]> = [
 ];
 
 const EXERCISE_DISCLAIMER =
-  "Geometric rule-based analyzer — not clinically validated or ML-trained. Does not reuse squat ML models.";
+  "Geometric rule-based analyzers — not clinically validated or ML-trained. Does not reuse squat ML models.";
 
 const DEFAULT_EXERCISES: RuleExerciseInfo[] = [
   {
-    exercise_key: "lunges",
-    display_name: "Lunges",
-    camera_tip: "Side or 3/4 view showing front/back knees and upright torso.",
-    primary_metric: "Front Knee Angle",
+    exercise_key: "pushups",
+    display_name: "Push-Ups",
+    camera_tip: "Side view for Push-Up — show shoulder, elbow, wrist, hip, and ankle line.",
+    primary_metric: "Elbow Angle",
+    is_hold_exercise: false,
     verifier_type: "geometric_rule_based_not_ml",
   },
   {
-    exercise_key: "pushups",
-    display_name: "Push-ups",
-    camera_tip: "Side profile showing shoulder, elbow, wrist, hip, and ankle line.",
+    exercise_key: "bicep_curls",
+    display_name: "Bicep Curls",
+    camera_tip: "Front view for Bicep Curl — keep shoulders, elbows, wrists, and hips visible.",
     primary_metric: "Elbow Angle",
+    is_hold_exercise: false,
+    verifier_type: "geometric_rule_based_not_ml",
+  },
+  {
+    exercise_key: "lunges",
+    display_name: "Lunges",
+    camera_tip: "Side view for Lunge — show front/back knees and upright torso.",
+    primary_metric: "Front Knee Angle",
+    is_hold_exercise: false,
+    verifier_type: "geometric_rule_based_not_ml",
+  },
+  {
+    exercise_key: "plank",
+    display_name: "Plank",
+    camera_tip: "Side view for Plank — keep shoulder, hip, and ankle near horizontal.",
+    primary_metric: "Body Line Angle",
+    is_hold_exercise: true,
+    verifier_type: "geometric_rule_based_not_ml",
+  },
+  {
+    exercise_key: "jumping_jacks",
+    display_name: "Jumping Jacks",
+    camera_tip: "Front view for Jumping Jack — keep full body from head to ankles visible.",
+    primary_metric: "Arm Abduction",
+    is_hold_exercise: false,
     verifier_type: "geometric_rule_based_not_ml",
   },
 ];
+
+const CAMERA_BADGE: Record<RuleExerciseKey, string> = {
+  pushups: "Side view",
+  bicep_curls: "Front view",
+  lunges: "Side view",
+  plank: "Side view · Hold",
+  jumping_jacks: "Front view",
+};
+
+function formatHoldSeconds(sec: number): string {
+  if (sec >= 60) {
+    const m = Math.floor(sec / 60);
+    const s = sec - m * 60;
+    return `${m}:${s < 10 ? "0" : ""}${s.toFixed(1)}s`;
+  }
+  return `${sec.toFixed(1)}s`;
+}
 
 function buildExerciseWsUrl(exerciseKey: RuleExerciseKey): string {
   return buildWebSocketUrl(
@@ -74,9 +122,14 @@ function buildExerciseWsUrl(exerciseKey: RuleExerciseKey): string {
   );
 }
 
-export function ExercisesPage({ defaultVoice = true }: { defaultVoice?: boolean }) {
+interface ExercisesPageProps {
+  defaultVoice?: boolean;
+  onNavigate?: (page: PageKey) => void;
+}
+
+export function ExercisesPage({ defaultVoice = true, onNavigate }: ExercisesPageProps) {
   const [exercises, setExercises] = useState<RuleExerciseInfo[]>(DEFAULT_EXERCISES);
-  const [selectedExercise, setSelectedExercise] = useState<RuleExerciseKey>("lunges");
+  const [selectedExercise, setSelectedExercise] = useState<RuleExerciseKey>("pushups");
   const [tab, setTab] = useState<"live" | "upload">("live");
   const [voiceOn, setVoiceOn] = useState(defaultVoice);
 
@@ -88,6 +141,7 @@ export function ExercisesPage({ defaultVoice = true }: { defaultVoice?: boolean 
   const timerRef = useRef<number | null>(null);
   const startTsRef = useRef<number>(0);
   const lastSpokenRef = useRef<string>("");
+  const lastPhaseRef = useRef<string>("READY");
   const frameInFlightRef = useRef<boolean>(false);
   const intentionalStopRef = useRef<boolean>(false);
   const pausedRef = useRef<boolean>(false);
@@ -98,6 +152,7 @@ export function ExercisesPage({ defaultVoice = true }: { defaultVoice?: boolean 
   const [paused, setPaused] = useState(false);
   const [phase, setPhase] = useState("READY");
   const [repCount, setRepCount] = useState(0);
+  const [holdSeconds, setHoldSeconds] = useState(0);
   const [primaryAngle, setPrimaryAngle] = useState<number | null>(null);
   const [secondaryLabel, setSecondaryLabel] = useState<string>("");
   const [cues, setCues] = useState<string[]>([]);
@@ -111,6 +166,8 @@ export function ExercisesPage({ defaultVoice = true }: { defaultVoice?: boolean 
   const [uploadPct, setUploadPct] = useState(0);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadResult, setUploadResult] = useState<RuleExerciseSummary | null>(null);
+
+  const isPlank = selectedExercise === "plank";
 
   useEffect(() => {
     apiRequest<{ exercises: RuleExerciseInfo[] }>("/api/analyze/exercise/list")
@@ -167,6 +224,7 @@ export function ExercisesPage({ defaultVoice = true }: { defaultVoice?: boolean 
     setSelectedExercise(key);
     setPhase("READY");
     setRepCount(0);
+    setHoldSeconds(0);
     setPrimaryAngle(null);
     setSecondaryLabel("");
     setCues([]);
@@ -177,6 +235,7 @@ export function ExercisesPage({ defaultVoice = true }: { defaultVoice?: boolean 
     setUploadResult(null);
     setUploadError(null);
     lastSpokenRef.current = "";
+    lastPhaseRef.current = "READY";
   };
 
   const togglePause = () => {
@@ -202,12 +261,14 @@ export function ExercisesPage({ defaultVoice = true }: { defaultVoice?: boolean 
   const resetCounter = () => {
     setPhase("READY");
     setRepCount(0);
+    setHoldSeconds(0);
     setPrimaryAngle(null);
     setSecondaryLabel("");
     setCues([]);
     setLiveReps([]);
     setLiveSaved(null);
     lastSpokenRef.current = "";
+    lastPhaseRef.current = "READY";
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: "reset", fps: 10 }));
     }
@@ -217,10 +278,12 @@ export function ExercisesPage({ defaultVoice = true }: { defaultVoice?: boolean 
     setLiveError(null);
     setLiveSaved(null);
     setRepCount(0);
+    setHoldSeconds(0);
     setLiveReps([]);
     setCues([]);
     setSecondaryLabel("");
     lastSpokenRef.current = "";
+    lastPhaseRef.current = "READY";
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -278,22 +341,53 @@ export function ExercisesPage({ defaultVoice = true }: { defaultVoice?: boolean 
         if (msg.type === "frame_result") {
           frameInFlightRef.current = false;
           const m = msg.metrics || {};
-          setPhase(msg.phase || "READY");
+          const nextPhase = msg.phase || "READY";
+          setPhase(nextPhase);
           setRepCount(msg.rep_count ?? 0);
+          if (typeof m.hold_seconds === "number") {
+            setHoldSeconds(m.hold_seconds);
+          }
           setPrimaryAngle(typeof msg.primary_angle === "number" ? msg.primary_angle : null);
           setCues(msg.cues || []);
+
           if (selectedExercise === "lunges" && typeof m.torso_lean === "number") {
             setSecondaryLabel(`Torso Lean: ${m.torso_lean}°`);
-          } else if (selectedExercise === "pushups" && typeof m.body_line_angle === "number") {
+          } else if (
+            (selectedExercise === "pushups" || selectedExercise === "plank") &&
+            typeof m.body_line_angle === "number"
+          ) {
             setSecondaryLabel(`Body Line: ${m.body_line_angle}°`);
+          } else if (
+            selectedExercise === "bicep_curls" &&
+            typeof m.shoulder_swing_angle === "number"
+          ) {
+            setSecondaryLabel(`Elbow Drift: ${m.shoulder_swing_angle}°`);
+          } else if (
+            selectedExercise === "jumping_jacks" &&
+            typeof m.ankle_spread_ratio === "number"
+          ) {
+            setSecondaryLabel(
+              `Spread: ${m.ankle_spread_ratio.toFixed(2)}x · Hands ${m.hands_up ? "Up" : "Down"}`
+            );
           } else {
             setSecondaryLabel("");
           }
+
           drawOverlay(msg.landmarks, msg.cues || []);
-          if (msg.completed_rep) {
+
+          if (selectedExercise === "plank") {
+            if (nextPhase !== lastPhaseRef.current) {
+              if (nextPhase === "HOLDING") speak("Hold plank steady");
+              else if (nextPhase === "PAUSED" && msg.cues?.[0]) speak(msg.cues[0]);
+              lastPhaseRef.current = nextPhase;
+            }
+          } else if (msg.completed_rep) {
             const rep = msg.completed_rep as RuleExerciseRep;
             setLiveReps((prev) => [rep, ...prev]);
             speak(`Rep ${rep.rep_number}, ${rep.depth_quality}`);
+          }
+          if (selectedExercise === "plank" && msg.completed_rep) {
+            setLiveReps((prev) => [msg.completed_rep as RuleExerciseRep, ...prev]);
           }
         } else if (msg.type === "session_complete") {
           frameInFlightRef.current = false;
@@ -366,7 +460,10 @@ export function ExercisesPage({ defaultVoice = true }: { defaultVoice?: boolean 
         const isGoodDepth =
           r.depth_quality === "Deep" ||
           r.depth_quality === "Target Depth" ||
-          r.depth_quality === "Full Depth";
+          r.depth_quality === "Full Depth" ||
+          r.depth_quality === "Full Curl" ||
+          r.depth_quality === "Full Jack" ||
+          r.depth_quality === "Valid Hold";
         return (
           <TiltCard3D
             key={r.rep_number}
@@ -380,7 +477,7 @@ export function ExercisesPage({ defaultVoice = true }: { defaultVoice?: boolean 
                   <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-teal-500/15 font-mono text-xs font-bold text-teal-300 ring-1 ring-teal-400/25">
                     #{r.rep_number}
                   </span>
-                  Rep {r.rep_number}
+                  {isPlank ? `Hold ${r.rep_number}` : `Rep ${r.rep_number}`}
                 </span>
                 <span
                   className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${
@@ -404,11 +501,14 @@ export function ExercisesPage({ defaultVoice = true }: { defaultVoice?: boolean 
                   </p>
                 </div>
                 <div className="rounded-xl border border-white/[0.06] bg-surface-950/70 p-2.5">
-                  <p className="text-[10px] uppercase tracking-wider text-slate-500">Duration</p>
+                  <p className="text-[10px] uppercase tracking-wider text-slate-500">
+                    {isPlank ? "Hold Time" : "Duration"}
+                  </p>
                   <p className="mt-0.5 font-mono text-base font-bold text-white tabular-nums">
-                    {r.duration_seconds}s
+                    {formatHoldSeconds(r.duration_seconds)}
                   </p>
                 </div>
+
                 {selectedExercise === "lunges" && r.extra?.max_torso_incline !== undefined && (
                   <div className="rounded-xl border border-white/[0.06] bg-surface-950/60 p-2">
                     <p className="text-[10px] text-slate-500">Max Torso Lean</p>
@@ -423,20 +523,44 @@ export function ExercisesPage({ defaultVoice = true }: { defaultVoice?: boolean 
                     <p className="font-semibold text-slate-200">{r.extra.front_side}</p>
                   </div>
                 )}
-                {selectedExercise === "pushups" && r.extra?.min_body_line_angle !== undefined && (
+
+                {(selectedExercise === "pushups" || selectedExercise === "plank") &&
+                  r.extra?.min_body_line_angle !== undefined && (
+                    <div className="rounded-xl border border-white/[0.06] bg-surface-950/60 p-2">
+                      <p className="text-[10px] text-slate-500">Min Body Line</p>
+                      <p className="font-mono font-semibold text-slate-200 tabular-nums">
+                        {r.extra.min_body_line_angle}°
+                      </p>
+                    </div>
+                  )}
+                {(selectedExercise === "pushups" ||
+                  selectedExercise === "plank" ||
+                  selectedExercise === "bicep_curls") &&
+                  r.extra?.active_side && (
+                    <div className="rounded-xl border border-white/[0.06] bg-surface-950/60 p-2">
+                      <p className="text-[10px] text-slate-500">Tracked Side</p>
+                      <p className="font-semibold text-slate-200">{r.extra.active_side}</p>
+                    </div>
+                  )}
+
+                {selectedExercise === "bicep_curls" && r.extra?.max_shoulder_swing !== undefined && (
                   <div className="rounded-xl border border-white/[0.06] bg-surface-950/60 p-2">
-                    <p className="text-[10px] text-slate-500">Min Body Line</p>
+                    <p className="text-[10px] text-slate-500">Max Elbow Drift</p>
                     <p className="font-mono font-semibold text-slate-200 tabular-nums">
-                      {r.extra.min_body_line_angle}°
+                      {r.extra.max_shoulder_swing}°
                     </p>
                   </div>
                 )}
-                {selectedExercise === "pushups" && r.extra?.active_side && (
-                  <div className="rounded-xl border border-white/[0.06] bg-surface-950/60 p-2">
-                    <p className="text-[10px] text-slate-500">Tracked Side</p>
-                    <p className="font-semibold text-slate-200">{r.extra.active_side}</p>
-                  </div>
-                )}
+
+                {selectedExercise === "jumping_jacks" &&
+                  r.extra?.peak_spread_ratio !== undefined && (
+                    <div className="col-span-2 rounded-xl border border-white/[0.06] bg-surface-950/60 p-2">
+                      <p className="text-[10px] text-slate-500">Peak Ankle Spread Ratio</p>
+                      <p className="font-mono font-semibold text-slate-200 tabular-nums">
+                        {r.extra.peak_spread_ratio}x shoulder width
+                      </p>
+                    </div>
+                  )}
               </div>
 
               {r.warnings.length > 0 && (
@@ -465,36 +589,99 @@ export function ExercisesPage({ defaultVoice = true }: { defaultVoice?: boolean 
           </div>
           <div>
             <h1 className="font-display text-2xl font-bold tracking-tight text-white">
-              Additional Exercises
+              Exercise Studio
             </h1>
             <p className="text-sm text-slate-400">
-              Rule-based geometric 3D joint-angle &amp; hysteresis FSM analyzers for Lunges and Push-ups.
+              Choose any of the 7 supported exercises with real-time MediaPipe pose guidance.
             </p>
           </div>
         </div>
-
-        {/* Segmented Exercise Selector */}
-        <div className="inline-flex rounded-xl border border-white/[0.09] bg-surface-900/90 p-1 backdrop-blur-md">
-          {exercises.map((ex) => {
-            const active = selectedExercise === ex.exercise_key;
-            return (
-              <button
-                key={ex.exercise_key}
-                onClick={() => switchExercise(ex.exercise_key)}
-                className={`rounded-lg px-4 py-2 text-xs font-semibold transition duration-200 ${
-                  active
-                    ? "bg-teal-500/20 text-teal-200 ring-1 ring-teal-400/35 shadow-[0_0_16px_-6px_rgba(45,212,191,0.55)]"
-                    : "text-slate-400 hover:text-white"
-                }`}
-              >
-                {ex.display_name}
-              </button>
-            );
-          })}
-        </div>
       </div>
 
-      <RuleVerifierNote label="Phase 9 notice" text={EXERCISE_DISCLAIMER} />
+      {/* Unified 7-Exercise Selector Grid */}
+      <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+        {onNavigate && (
+          <>
+            <button
+              onClick={() => {
+                if (liveActive) stopLive(true);
+                onNavigate("analyze");
+              }}
+              className="group rounded-2xl border border-white/[0.08] bg-surface-900/75 p-3 text-left transition hover:border-teal-400/35 hover:bg-surface-850"
+            >
+              <div className="flex items-center justify-between">
+                <Activity className="h-4 w-4 text-cyan-300" />
+                <ArrowUpRight className="h-3.5 w-3.5 text-slate-500 group-hover:text-teal-300" />
+              </div>
+              <p className="mt-2 font-display text-xs font-bold text-white">Squats</p>
+              <p className="mt-0.5 text-[10px] text-slate-400">Front view · ML + FSM</p>
+            </button>
+
+            <button
+              onClick={() => {
+                if (liveActive) stopLive(true);
+                onNavigate("surya");
+              }}
+              className="group rounded-2xl border border-white/[0.08] bg-surface-900/75 p-3 text-left transition hover:border-amber-400/35 hover:bg-surface-850"
+            >
+              <div className="flex items-center justify-between">
+                <Sun className="h-4 w-4 text-amber-300" />
+                <ArrowUpRight className="h-3.5 w-3.5 text-slate-500 group-hover:text-amber-300" />
+              </div>
+              <p className="mt-2 font-display text-xs font-bold text-white">Surya Namaskar</p>
+              <p className="mt-0.5 text-[10px] text-slate-400">Side view · 12 poses</p>
+            </button>
+          </>
+        )}
+
+        {exercises.map((ex) => {
+          const active = selectedExercise === ex.exercise_key;
+          const badge = CAMERA_BADGE[ex.exercise_key] || (ex.is_hold_exercise ? "Hold" : "Reps");
+          return (
+            <button
+              key={ex.exercise_key}
+              onClick={() => switchExercise(ex.exercise_key)}
+              className={`rounded-2xl border p-3 text-left transition duration-200 ${
+                active
+                  ? "border-teal-400/45 bg-teal-500/15 ring-1 ring-teal-400/30 shadow-[0_0_20px_-8px_rgba(45,212,191,0.55)]"
+                  : "border-white/[0.08] bg-surface-900/75 hover:border-white/20 hover:bg-surface-850"
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                {ex.is_hold_exercise ? (
+                  <Timer className={`h-4 w-4 ${active ? "text-teal-200" : "text-slate-400"}`} />
+                ) : (
+                  <Flame className={`h-4 w-4 ${active ? "text-teal-200" : "text-slate-400"}`} />
+                )}
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${
+                    active ? "bg-teal-400/20 text-teal-100" : "bg-white/[0.05] text-slate-400"
+                  }`}
+                >
+                  {ex.is_hold_exercise ? "TIMER" : "REPS"}
+                </span>
+              </div>
+              <p className="mt-2 font-display text-xs font-bold text-white">{ex.display_name}</p>
+              <p className="mt-0.5 text-[10px] text-slate-400">{badge}</p>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Camera-angle guidance banner */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-400/20 bg-teal-500/[0.06] px-4 py-2.5 text-xs text-teal-100">
+        <span className="font-medium">
+          <span className="mr-1.5 rounded bg-teal-400/20 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-teal-200">
+            Camera Tip
+          </span>
+          {activeInfo.camera_tip}
+        </span>
+        <span className="text-[11px] text-slate-400">
+          Side view: Push-Up / Lunge / Plank &middot; Front view: Bicep Curl / Jumping Jack
+        </span>
+      </div>
+
+      <RuleVerifierNote label="Rule-based verifier" text={EXERCISE_DISCLAIMER} />
 
       {/* Mode Tabs */}
       <div className="inline-flex rounded-xl border border-white/[0.09] bg-surface-900/85 p-1 backdrop-blur-md">
@@ -584,14 +771,20 @@ export function ExercisesPage({ defaultVoice = true }: { defaultVoice?: boolean 
               accent="teal"
               badgeLeft={
                 <span className="inline-flex items-center gap-2 rounded-full border border-teal-400/35 bg-surface-950/80 px-3 py-1 text-xs font-semibold text-teal-200 backdrop-blur-md">
-                  <span className="h-2 w-2 rounded-full bg-teal-400 animate-pulse" />
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      isPlank && phase === "PAUSED"
+                        ? "bg-amber-400"
+                        : "bg-teal-400 animate-pulse"
+                    }`}
+                  />
                   {phase}
                 </span>
               }
               badgeRight={
                 <div className="flex items-center gap-2">
                   <span className="rounded-full border border-white/15 bg-surface-950/80 px-3 py-1 font-mono text-xs font-bold text-white backdrop-blur-md tabular-nums">
-                    REPS {repCount}
+                    {isPlank ? `HOLD ${formatHoldSeconds(holdSeconds)}` : `REPS ${repCount}`}
                   </span>
                   {primaryAngle !== null && (
                     <span className="rounded-full border border-cyan-400/30 bg-surface-950/80 px-3 py-1 font-mono text-xs font-bold text-cyan-200 backdrop-blur-md tabular-nums">
@@ -604,7 +797,11 @@ export function ExercisesPage({ defaultVoice = true }: { defaultVoice?: boolean 
               emptyState={
                 <>
                   <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-teal-500/10 ring-1 ring-teal-400/25">
-                    <Flame className="h-7 w-7 text-teal-300" />
+                    {isPlank ? (
+                      <Timer className="h-7 w-7 text-teal-300" />
+                    ) : (
+                      <Flame className="h-7 w-7 text-teal-300" />
+                    )}
                   </div>
                   <p className="mt-3 font-display text-sm font-semibold text-white">
                     {activeInfo.display_name} &mdash; Camera Guidance
@@ -623,14 +820,18 @@ export function ExercisesPage({ defaultVoice = true }: { defaultVoice?: boolean 
 
           {liveSaved && (
             <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
-              Saved {liveSaved.exercise_name} session #{liveSaved.session_id} —{" "}
-              {liveSaved.total_reps} rep(s), {liveSaved.valid_reps} target-depth rep(s).
+              Saved {liveSaved.exercise_name.replace(/_/g, " ")} session #{liveSaved.session_id} —{" "}
+              {liveSaved.is_hold_exercise
+                ? `${formatHoldSeconds(liveSaved.hold_seconds ?? liveSaved.duration_seconds)} valid hold across ${liveSaved.total_reps} segment(s).`
+                : `${liveSaved.total_reps} rep(s), ${liveSaved.valid_reps} target-form rep(s).`}
             </div>
           )}
 
           {liveReps.length > 0 && (
             <div className="space-y-3">
-              <p className="font-display text-sm font-bold text-white">Completed Reps (Live)</p>
+              <p className="font-display text-sm font-bold text-white">
+                {isPlank ? "Completed Hold Segments (Live)" : "Completed Reps (Live)"}
+              </p>
               {renderRepCards(liveReps)}
             </div>
           )}
@@ -695,16 +896,36 @@ export function ExercisesPage({ defaultVoice = true }: { defaultVoice?: boolean 
           {uploadResult && (
             <div className="glass-card rounded-2xl p-6 space-y-5">
               <div className="grid gap-4 sm:grid-cols-4">
-                {[
-                  ["Total Reps", uploadResult.total_reps, "text-teal-300"],
-                  ["Target Depth Reps", uploadResult.valid_reps, "text-white"],
-                  [
-                    "Frames Detected",
-                    `${uploadResult.frames_detected}/${uploadResult.frames_seen}`,
-                    "text-white",
-                  ],
-                  ["Capture FPS", uploadResult.capture_fps, "text-white"],
-                ].map(([lbl, val, cls]) => (
+                {(uploadResult.is_hold_exercise
+                  ? [
+                      [
+                        "Valid Hold Time",
+                        formatHoldSeconds(uploadResult.hold_seconds ?? uploadResult.duration_seconds),
+                        "text-teal-300",
+                      ],
+                      [
+                        "Longest Segment",
+                        formatHoldSeconds(uploadResult.longest_hold_seconds ?? uploadResult.duration_seconds),
+                        "text-white",
+                      ],
+                      [
+                        "Frames Detected",
+                        `${uploadResult.frames_detected}/${uploadResult.frames_seen}`,
+                        "text-white",
+                      ],
+                      ["Capture FPS", uploadResult.capture_fps, "text-white"],
+                    ]
+                  : [
+                      ["Total Reps", uploadResult.total_reps, "text-teal-300"],
+                      ["Target Form Reps", uploadResult.valid_reps, "text-white"],
+                      [
+                        "Frames Detected",
+                        `${uploadResult.frames_detected}/${uploadResult.frames_seen}`,
+                        "text-white",
+                      ],
+                      ["Capture FPS", uploadResult.capture_fps, "text-white"],
+                    ]
+                ).map(([lbl, val, cls]) => (
                   <div
                     key={String(lbl)}
                     className="rounded-xl border border-white/[0.06] bg-surface-950/60 p-3.5"
@@ -720,7 +941,9 @@ export function ExercisesPage({ defaultVoice = true }: { defaultVoice?: boolean 
                 renderRepCards(uploadResult.reps)
               ) : (
                 <p className="text-xs text-slate-400">
-                  No complete repetitions were detected in the uploaded video.
+                  {uploadResult.is_hold_exercise
+                    ? "No sustained horizontal plank hold segments (≥1s) were detected in the video."
+                    : "No complete repetitions were detected in the uploaded video."}
                 </p>
               )}
             </div>

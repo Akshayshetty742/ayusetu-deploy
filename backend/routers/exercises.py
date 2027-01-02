@@ -1,4 +1,7 @@
-"""Phase 9 parameterized endpoints for rule-based Lunges & Push-ups analyzers."""
+"""Parameterized endpoints for rule-based exercise analyzers.
+
+Supports: Push-ups, Bicep Curls, Lunges, Plank (hold timer), and Jumping Jacks.
+"""
 
 from __future__ import annotations
 
@@ -24,7 +27,10 @@ from fastapi import (
 )
 
 from backend.analyzers.base import RepResult, SessionSummary, get_analyzer_registry
+from backend.analyzers.bicep_curls import BicepCurlAnalyzer  # noqa: F401
+from backend.analyzers.jumping_jacks import JumpingJackAnalyzer  # noqa: F401
 from backend.analyzers.lunges import EXERCISE_DISCLAIMER, LungeAnalyzer  # noqa: F401
+from backend.analyzers.plank import PlankAnalyzer  # noqa: F401
 from backend.analyzers.pushups import PushupAnalyzer  # noqa: F401
 from backend.auth import validate_session
 from backend.config import SESSION_COOKIE_NAME
@@ -33,7 +39,13 @@ from backend.deps import get_current_user, get_db_path, get_pose_service
 
 router = APIRouter(prefix="/api/analyze/exercise", tags=["exercises"])
 
-SUPPORTED_RULE_EXERCISES = ("lunges", "pushups")
+SUPPORTED_RULE_EXERCISES = (
+    "pushups",
+    "bicep_curls",
+    "lunges",
+    "plank",
+    "jumping_jacks",
+)
 ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".avi", ".mov", ".mkv", ".webm"}
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024
 UPLOAD_CHUNK_SIZE = 1024 * 1024
@@ -126,7 +138,11 @@ def _persist_exercise_session(
         )
         reps_out.append(_serialize_rep(r))
 
-    return {
+    is_hold = bool(summary.metadata.get("is_hold_exercise", False))
+    hold_seconds = summary.metadata.get("hold_seconds")
+    longest_hold_seconds = summary.metadata.get("longest_hold_seconds")
+
+    result_payload: Dict[str, Any] = {
         "session_id": sid,
         "exercise_name": summary.exercise_name,
         "verifier_type": "geometric_rule_based_not_ml",
@@ -140,6 +156,11 @@ def _persist_exercise_session(
         "reps": reps_out,
         "disclaimer": EXERCISE_DISCLAIMER,
     }
+    if is_hold:
+        result_payload["is_hold_exercise"] = True
+        result_payload["hold_seconds"] = hold_seconds
+        result_payload["longest_hold_seconds"] = longest_hold_seconds
+    return result_payload
 
 
 @router.get("/list")
@@ -147,17 +168,43 @@ def list_rule_exercises(user: Dict[str, Any] = Depends(get_current_user)) -> Dic
     return {
         "exercises": [
             {
-                "exercise_key": "lunges",
-                "display_name": "Lunges",
-                "camera_tip": "Side or 3/4 view showing front/back knees and upright torso.",
-                "primary_metric": "Front Knee Angle",
+                "exercise_key": "pushups",
+                "display_name": "Push-Ups",
+                "camera_tip": "Side view for Push-Up — show shoulder, elbow, wrist, hip, and ankle line.",
+                "primary_metric": "Elbow Angle",
+                "is_hold_exercise": False,
                 "verifier_type": "geometric_rule_based_not_ml",
             },
             {
-                "exercise_key": "pushups",
-                "display_name": "Push-ups",
-                "camera_tip": "Side profile showing shoulder, elbow, wrist, hip, and ankle line.",
+                "exercise_key": "bicep_curls",
+                "display_name": "Bicep Curls",
+                "camera_tip": "Front view for Bicep Curl — keep shoulders, elbows, wrists, and hips visible.",
                 "primary_metric": "Elbow Angle",
+                "is_hold_exercise": False,
+                "verifier_type": "geometric_rule_based_not_ml",
+            },
+            {
+                "exercise_key": "lunges",
+                "display_name": "Lunges",
+                "camera_tip": "Side view for Lunge — show front/back knees and upright torso.",
+                "primary_metric": "Front Knee Angle",
+                "is_hold_exercise": False,
+                "verifier_type": "geometric_rule_based_not_ml",
+            },
+            {
+                "exercise_key": "plank",
+                "display_name": "Plank",
+                "camera_tip": "Side view for Plank — keep shoulder, hip, and ankle near horizontal.",
+                "primary_metric": "Body Line Angle",
+                "is_hold_exercise": True,
+                "verifier_type": "geometric_rule_based_not_ml",
+            },
+            {
+                "exercise_key": "jumping_jacks",
+                "display_name": "Jumping Jacks",
+                "camera_tip": "Front view for Jumping Jack — keep full body from head to ankles visible.",
+                "primary_metric": "Arm Abduction",
+                "is_hold_exercise": False,
                 "verifier_type": "geometric_rule_based_not_ml",
             },
         ],
@@ -263,7 +310,8 @@ async def live_rule_exercise_ws(websocket: WebSocket, exercise_name: str) -> Non
 
             if msg_type == "stop":
                 summary = analyzer.finalize_session()
-                if summary.total_reps > 0 and not save_started:
+                has_data = summary.total_reps > 0 or float(summary.metadata.get("hold_seconds", 0.0)) > 0
+                if has_data and not save_started:
                     save_started = True
                     saved = await asyncio.to_thread(
                         _persist_exercise_session,
@@ -280,6 +328,8 @@ async def live_rule_exercise_ws(websocket: WebSocket, exercise_name: str) -> Non
                             "total_reps": 0,
                             "valid_reps": 0,
                             "duration_seconds": summary.duration_seconds,
+                            "hold_seconds": summary.metadata.get("hold_seconds"),
+                            "is_hold_exercise": bool(summary.metadata.get("is_hold_exercise", False)),
                             "disclaimer": EXERCISE_DISCLAIMER,
                         },
                     }
@@ -325,7 +375,8 @@ async def live_rule_exercise_ws(websocket: WebSocket, exercise_name: str) -> Non
     except WebSocketDisconnect:
         if not save_started and saved is None:
             summary = analyzer.finalize_session()
-            if summary.total_reps > 0:
+            has_data = summary.total_reps > 0 or float(summary.metadata.get("hold_seconds", 0.0)) > 0
+            if has_data:
                 save_started = True
                 await asyncio.to_thread(
                     _persist_exercise_session,

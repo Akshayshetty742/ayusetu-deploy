@@ -156,16 +156,16 @@ def _generate_recommendations_by_mode(
 
     # Goal + equipment aligned exercise suggestion (respecting limitations)
     safe_candidates = [e for e in preferred if not (
-        (lim_flags["knee"] and e in {"squat", "lunges"})
-        or (lim_flags["shoulder_wrist"] and e in {"pushups", "surya_namaskar"})
+        (lim_flags["knee"] and e in {"squat", "lunges", "jumping_jacks"})
+        or (lim_flags["shoulder_wrist"] and e in {"pushups", "plank", "surya_namaskar"})
     )]
     if not safe_candidates:
         safe_candidates = [
             e
-            for e in ("surya_namaskar", "squat", "pushups", "lunges")
+            for e in ("surya_namaskar", "squat", "bicep_curls", "pushups", "lunges", "plank", "jumping_jacks")
             if not (
-                (lim_flags["knee"] and e in {"squat", "lunges"})
-                or (lim_flags["shoulder_wrist"] and e in {"pushups", "surya_namaskar"})
+                (lim_flags["knee"] and e in {"squat", "lunges", "jumping_jacks"})
+                or (lim_flags["shoulder_wrist"] and e in {"pushups", "plank", "surya_namaskar"})
             )
         ]
     suggested_ex = ", ".join(x.replace("_", " ").title() for x in safe_candidates[:2]) or "gentle mobility"
@@ -611,8 +611,8 @@ def get_weekly_planner(
         e
         for e in preferred_ex
         if not (
-            (lim_flags["knee"] and e in {"squat", "lunges"})
-            or (lim_flags["shoulder_wrist"] and e in {"pushups", "surya_namaskar"})
+            (lim_flags["knee"] and e in {"squat", "lunges", "jumping_jacks"})
+            or (lim_flags["shoulder_wrist"] and e in {"pushups", "plank", "surya_namaskar"})
         )
     ] or ["surya_namaskar"]
 

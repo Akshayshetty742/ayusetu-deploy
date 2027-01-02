@@ -404,10 +404,16 @@ export function DashboardPage({ onNavigate }: { onNavigate: (p: PageKey) => void
                     <td className="py-3 pr-4 font-mono font-semibold text-white tabular-nums">
                       {s.exercise_name === "surya_namaskar"
                         ? `${s.total_reps} round${s.total_reps === 1 ? "" : "s"} (${s.fsm_valid_reps} step${s.fsm_valid_reps === 1 ? "" : "s"})`
+                        : s.exercise_name === "plank"
+                        ? `${s.duration_seconds.toFixed(1)}s hold`
                         : s.total_reps}
                     </td>
                     <td className="py-3 pr-4 font-mono text-slate-300 tabular-nums">
-                      {s.exercise_name === "surya_namaskar" ? "—" : s.fsm_valid_reps}
+                      {s.exercise_name === "surya_namaskar"
+                        ? "—"
+                        : s.exercise_name === "plank"
+                        ? `${s.fsm_valid_reps} seg`
+                        : s.fsm_valid_reps}
                     </td>
                     <td className="py-3 pr-4 font-mono text-xs tabular-nums">
                       {s.avg_ml_prob_good !== null ? (

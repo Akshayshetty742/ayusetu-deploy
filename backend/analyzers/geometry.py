@@ -5,8 +5,13 @@ from __future__ import annotations
 import numpy as np
 
 # MediaPipe Pose 33-landmark indices
+NOSE = 0
 LEFT_SHOULDER = 11
 RIGHT_SHOULDER = 12
+LEFT_ELBOW = 13
+RIGHT_ELBOW = 14
+LEFT_WRIST = 15
+RIGHT_WRIST = 16
 LEFT_HIP = 23
 RIGHT_HIP = 24
 LEFT_KNEE = 25
@@ -82,3 +87,19 @@ def compute_dimensionless_jerk(y_traj: np.ndarray, fps: float) -> float:
     jerk_sq_int = float(np.sum(jerk ** 2) * dt)
     dj = (duration ** 5 / (amplitude ** 2 + EPSILON)) * jerk_sq_int
     return float(np.log10(max(dj, 0.0) + 1.0))
+
+
+def signed_hip_deviation(sh: np.ndarray, hip: np.ndarray, ankle: np.ndarray) -> float:
+    """Signed vertical deviation of hip relative to shoulder->ankle line (norm by body len).
+
+    In MediaPipe image coords (y increases downward):
+    - positive => hip DROPPED below line (hip sag)
+    - negative => hip RAISED above line (hip pike)
+    """
+    dx = float(ankle[0] - sh[0])
+    if abs(dx) < EPSILON:
+        return 0.0
+    t = max(0.0, min(1.0, float((hip[0] - sh[0]) / dx)))
+    line_y = float(sh[1] + t * (ankle[1] - sh[1]))
+    body_len = max(float(np.linalg.norm(ankle[:2] - sh[:2])), 0.05)
+    return float((hip[1] - line_y) / body_len)

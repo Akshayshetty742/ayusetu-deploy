@@ -100,7 +100,10 @@ export default function App() {
         <SuryaNamaskarPage defaultVoice={Boolean(profile?.voice_enabled ?? true)} />
       )}
       {activePage === "exercises" && (
-        <ExercisesPage defaultVoice={Boolean(profile?.voice_enabled ?? true)} />
+        <ExercisesPage
+          defaultVoice={Boolean(profile?.voice_enabled ?? true)}
+          onNavigate={setActivePage}
+        />
       )}
       {activePage === "history" && <HistoryPage />}
       {activePage === "reports" && <ReportsPage />}

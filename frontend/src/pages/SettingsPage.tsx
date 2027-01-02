@@ -11,8 +11,11 @@ interface SettingsPageProps {
 const PRETTY_LABEL: Record<string, string> = {
   squat: "Squats",
   surya_namaskar: "Surya Namaskar",
+  pushups: "Push-Ups",
+  bicep_curls: "Bicep Curls",
   lunges: "Lunges",
-  pushups: "Push-ups",
+  plank: "Plank",
+  jumping_jacks: "Jumping Jacks",
   bodyweight: "Bodyweight",
   mat: "Yoga Mat",
   resistance_bands: "Resistance Bands",
@@ -27,8 +30,11 @@ export function SettingsPage({ onProfileSaved, onLogout }: SettingsPageProps) {
   const [validExercises, setValidExercises] = useState<string[]>([
     "squat",
     "surya_namaskar",
-    "lunges",
     "pushups",
+    "bicep_curls",
+    "lunges",
+    "plank",
+    "jumping_jacks",
   ]);
   const [validEquipment, setValidEquipment] = useState<string[]>([
     "bodyweight",
@@ -465,7 +471,7 @@ export function SettingsPage({ onProfileSaved, onLogout }: SettingsPageProps) {
           ))}
         </select>
         <p className="text-[11px] text-slate-500">
-          Saved locally in your browser and automatically used by Squat, Surya Namaskar, Lunges, and Push-ups live cameras.
+          Saved locally in your browser and automatically used by all 7 live exercise cameras.
         </p>
       </div>
 
